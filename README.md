@@ -1,4 +1,4 @@
-Trabajo-aprendizaje:
+Trabajo de aprendizaje:
 
 Predicción del precio por noche de alojamientos de Airbnb en Madrid.
 
@@ -109,3 +109,5 @@ Alba Barriopedro - @albarriopedro2
 Alejandra Mosquera - @alemos00
 Lucía Rodríguez - @Luciarodriguezh
 Sabrina Torino - @sabrinatorinoblanco
+
+Ruta al repositorio: https://github.com/Luciarodriguezh/trabajo-aprendizaje
