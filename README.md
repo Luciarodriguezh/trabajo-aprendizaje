@@ -1,4 +1,4 @@
-Trabajo de Aprendizaje: [Nombre de vuestro proyecto]
+Trabajo de Aprendizaje: 
 
 1. Descripción del Problema
 
