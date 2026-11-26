@@ -1,54 +1,110 @@
-Trabajo de Aprendizaje: 
+Trabajo-aprendizaje:
 
-1. Descripción del Problema
+Predicción del precio por noche de alojamientos de Airbnb en Madrid.
 
-Problema y objetivo. El objetivo de este proyecto es predecir el precio por noche de un alojamiento turístico en Madrid a partir de sus características, debido a que actualmente existe la necesidad de fijar precios de forma objetiva en un mercado muy grande y heterogéneo. En Madrid hay más de 23.000 anuncios en Airbnb, con precios que van desde unos pocos euros hasta varios miles por noche y que dependen de muchos factores a la vez (ubicación, capacidad, tipo de alojamiento, equipamiento, reputación del anfitrión). Para un anfitrión nuevo, o para uno que quiere revisar su tarifa, resulta difícil saber cuál es un precio razonable sin comparar manualmente con cientos de anuncios similares.
+1. Problema de negocio
 
-Pregunta de investigación. ¿Es posible predecir con precisión razonable el precio por noche de un alojamiento de Airbnb en Madrid a partir de sus características (capacidad, número de habitaciones y camas, tipo de propiedad y de habitación, distrito y coordenadas, servicios ofrecidos, valoraciones y perfil del anfitrión)? ¿Qué variables influyen más en ese precio?
+Fijar el precio por noche de un alojamiento turístico es difícil: depende de la ubicación, la capacidad, los servicios y la competencia cercana. Un precio demasiado bajo hace perder ingresos y uno demasiado alto hace perder reservas. Un anfitrión que publica por primera vez, además, no tiene reseñas ni histórico en los que apoyarse.
 
-Tipo de problema de aprendizaje automático. Aprendizaje supervisado, en concreto un problema de regresión, donde la variable objetivo es el precio por noche (probablemente en escala logarítmica, ya que su distribución es muy asimétrica). Compararemos varios modelos, desde una regresión lineal como referencia hasta modelos de árboles (Random Forest y Gradient Boosting), evaluándolos con métricas como RMSE, MAE y R² mediante validación cruzada.
+Las herramientas de precios dinámicos existentes suelen ser opacas o de pago. Este proyecto propone un modelo entrenado con datos públicos que ofrezca una referencia de precio explicable a partir de las características del alojamiento, útil para:
 
-Fuente de los datos. Inside Airbnb (insideairbnb.com/get-the-data), un proyecto independiente que publica de forma abierta datos públicos de Airbnb por ciudad. Usamos el archivo listings.csv.gz de Madrid, con 23.109 anuncios y 90 columnas, de los cuales unos 18.800 tienen precio informado. (La versión descargada es la del 17 de septiembre de 2026)
+Anfitriones nuevos, que necesitan un precio de partida sin historial.
+Anfitriones con experiencia, para comprobar si su precio está por encima o por debajo de anuncios comparables.
 
-Utilidad de los resultados.
+2. Datos
 
-Para anfitriones: orientar la fijación del precio de un anuncio nuevo o la revisión de uno existente, a partir de lo que el mercado paga por alojamientos comparables. Para detectar anomalías: identificar anuncios cuyo precio se aleja mucho del que predice el modelo, ya sea por estar infravalorados o por errores de publicación (en los datos hay precios superiores a 5.000 $ por noche que probablemente lo son). Para entender el mercado: conocer qué características pesan más en el precio (por ejemplo, la capacidad o el distrito), lo que ayuda a interpretar cómo se estructura la oferta en la ciudad.
+- **Fuente:** Inside Airbnb – Madrid.
+- **Archivo:** `listings.csv` (capturas del 19 al 22 de septiembre de 2026).
+- **Tamaño:** 23.109 anuncios × 90 columnas.
+- **Unidad:** un anuncio (alojamiento publicado en Airbnb).
 
-Consideraciones sobre los datos. El precio disponible es el publicado en el anuncio, no el realmente cobrado. Además, falta en cerca del 19% de los anuncios, principalmente en los que no tienen disponibilidad, por lo que el modelo se entrenará con los anuncios activos. Para evitar fugas de información, se excluirán como variables de entrada aquellas derivadas del propio precio, como los ingresos estimados.
+Ventajas
+- Datos públicos y gratuitos, de toda la ciudad.
+- Incluye ubicación, capacidad, tipo de alojamiento y servicios.
+- Gran variedad de alojamientos y barrios.
+- Variables de reseñas y actividad.
+- Campo `amenities` muy rico.
 
-2. Datos y Fuente
+Desventajas
+- Son precios de anuncio, no de reservas efectivamente pagadas.
+- Es una foto de un solo momento: no recoge estacionalidad.
+- 13 columnas llegan vacías y el 18,7 % de los anuncios no tiene precio.
+- `estimated_revenue_l365d` y `price_quote_*` contienen el precio (fuga de información).
+- `amenities` es texto libre con 3.138 variantes: requiere trabajo previo.
+- Mercado concentrado: el 41 % de los anuncios es de anfitriones con 10 o más.
 
-Fuente de los datos: Inside Airbnb (proyecto independiente que publica datos abiertos y públicos de Airbnb por ciudad) — Enlace directo al dataset (Madrid, Comunidad de Madrid, España; versión del 17 de septiembre de 2026, archivo listings.csv.gz)
+Nota sobre la moneda: la columna `price` muestra el símbolo $, pero el precio está en euros (el campo `price_quote_raw` declara EUR en todos los casos).
 
-Descripción del dataset: Archivo en formato CSV comprimido con gzip que contiene 23.109 anuncios de alojamientos en Madrid y 90 columnas. Los datos corresponden a una captura de septiembre de 2026, aunque las reseñas que incluye abarcan desde 2010 hasta esa fecha. Aproximadamente 18.800 anuncios tienen el precio informado.
+3. Planteamiento del problema de aprendizaje automático
+- Tipo de aprendizaje: supervisado, regresión.
+- Variable objetivo: price (€ por noche). Se modelará log_price = log(1 + price), porque el precio es muy asimétrico (asimetría de 31,5 que baja a 0,24 con el logaritmo). Los errores se reportarán también en euros.
+- Vector de atributos, en tres grupos (definidos en data/processed/feature_groups.json):
+    A. Alojamiento (104 variables): capacidad, habitaciones, camas, baños, tipo de habitación y de propiedad, distrito, barrio, coordenadas, distancia al centro, servicios, estancia mínima y licencia. Disponible para un anuncio nuevo: sí.
+    H. Anfitrión (11 variables): perfil del anfitrión y número de anuncios que gestiona. Disponible para un anuncio nuevo: sí, en parte.
+    B. Actividad y reputación (23 variables): reseñas, puntuaciones, ocupación estimada, disponibilidad y superhost. Disponible para un anuncio nuevo: no.
+- Escenarios a comparar: A (anuncio nuevo, el más útil para el negocio), A + H y A + H + B (techo de rendimiento). La diferencia entre ellos mide cuánto aportan el anfitrión y las reseñas.
+- Evaluación prevista: R², RMSE y MAE (en log y en €), con división y validación cruzada agrupadas por anfitrión (host_id). Los anfitriones grandes publican muchos anuncios casi idénticos y, de lo contrario, el modelo vería en entrenamiento el "gemelo" de cada anuncio de prueba.
 
-Variables principales:
+4. Análisis exploratorio 
+Principales hallazgos y qué se hace con cada uno:
 
-price: precio por noche del alojamiento (variable objetivo). Viene como texto con símbolo $ y se convierte a número.
-accommodates: número máximo de personas que admite el alojamiento.
-bedrooms y beds: número de habitaciones y de camas.
-room_type: tipo de alojamiento (vivienda completa, habitación privada, habitación compartida o de hotel).
-property_type: tipo de propiedad con más detalle (por ejemplo, apartamento de alquiler completo, habitación en hotel).
-neighbourhood_group_cleansed y neighbourhood_cleansed: distrito y barrio de Madrid donde se ubica.
-latitude y longitude: coordenadas geográficas del alojamiento.
-amenities: lista de servicios que ofrece (wifi, aire acondicionado, cocina, etc.).
-review_scores_rating (y puntuaciones por categoría): valoración media de los huéspedes, de 0 a 5.
-number_of_reviews: número total de reseñas recibidas.
-host_is_superhost: indica si el anfitrión tiene la distinción de superhost.
-calculated_host_listings_count: número de anuncios que gestiona el mismo anfitrión.
-minimum_nights: estancia mínima exigida, en noches.
-availability_365: días disponibles en los próximos 365 días.
-3. Enfoque Técnico
+- 13 columnas 100 % vacías; URLs, identificadores y texto libre sin uso. Eliminarlas.
+- El precio falta en el 18,7 % de los anuncios, y el 76 % de ellos no tiene disponibilidad anual (anuncios inactivos). Eliminar esos anuncios; el modelo es válido para anuncios activos.
+- Los nulos de reseñas coinciden exactamente con los anuncios sin reseñas. Crear el indicador sin_resenas e imputar dentro del pipeline.
+- Las seis columnas de noches mínimas/máximas fallan a la vez, siempre en anuncios sin calendario. Usar minimum_nights_avg_ntm y descartar las seis.
+- Precios por debajo de 18 € (viviendas completas a ~9 € por persona) y por encima de 1.000 € (ocupación estimada mediana de 0, muchos sin reseñas). Conservar solo 18–1.000 € (≈ 1 % de los anuncios).
+- Precio muy asimétrico. Modelar log_price.
+- Latitud y longitud no se relacionan linealmente con el precio, pero la distancia al centro sí (Spearman −0,31). Crear la variable dist_centro_km.
+- La capacidad es lo más relacionado con el precio (accommodates 0,60; beds 0,51; bedrooms 0,40). - Usarlas como variables principales.
+price_quote_* repite el precio y estimated_revenue_l365d es precio × ocupación. Eliminarlas (fuga de información).
+- Anuncios casi idénticos del mismo anfitrión. No eliminarlos; dividir por anfitrión al evaluar.
+amenities es texto con 3.138 servicios distintos. Crear n_amenities y variables binarias para los servicios más frecuentes.
 
-Lenguaje y herramientas: [Ej. Python 3.11, Jupyter Notebook, Visual Studio Code, Git/GitHub]
-Librerías principales: [Ej. Pandas y NumPy para limpieza de datos, Matplotlib/Seaborn para visualización, Scikit-learn para modelado]
-Metodología seguida:
-Limpieza y preprocesamiento: [Cómo habéis tratado los valores nulos, duplicados o formatos.]
-Análisis exploratorio (EDA): [Qué patrones o relaciones habéis buscado.]
-Modelado / Solución: [Qué tipo de algoritmo, modelo de aprendizaje o técnica habéis aplicado y por qué lo habéis elegido frente a otras opciones.]
-Evaluación: [Qué métricas habéis usado para comprobar si funciona bien, por ejemplo: Accuracy, RMSE, F1-Score, etc.]
-Equipo de Trabajo
+5. Preprocesado
+Aplica las acciones anteriores y guarda el resultado en data/processed/listings_clean.csv.
 
+- **Dataset original:** 23.109 filas × 90 columnas.
+- **Tras eliminar anuncios sin precio:** 18.785 filas × 90 columnas.
+- **Tras filtrar precios fuera de 18–1.000 €:** 18.590 filas × 91 columnas.
+- **Tras eliminar columnas sin valor y crear las derivadas:** 18.590 filas × 142 columnas.
+
+Solo se hacen aquí las transformaciones que no dependen de la división entrenamiento/prueba. La imputación de los nulos restantes (beds, bedrooms, baños, puntuaciones de reseñas), la codificación y el escalado se harán dentro de un pipeline de modelado, ajustadas solo con los datos de entrenamiento.
+
+Comprobación inicial. Para verificar que el dataset es utilizable de principio a fin se entrenó una regresión Ridge muy simple (no es el modelo definitivo), con división por anfitrión (80/20):
+
+- A: alojamiento. R² (log) 0,56; RMSE 106 €; MAE 58 €.
+- A + H: + anfitrión. R² (log) 0,60; RMSE 106 €; MAE 57 €.
+- A + H + B: + actividad. R² (log) 0,64; RMSE 102 €; MAE 55 €.
+
+6. Decisiones pendientes
+Rango de precio (18–1.000 € propuesto): repetir el modelado sin filtrar para medir su influencia.
+Umbral de frecuencia de servicios (5 % actual): valorar bajarlo al 1 %.
+Codificación del barrio (127 categorías, 31 con menos de 30 anuncios): agrupación de categorías raras o target encoding dentro de la validación cruzada.
+Variables redundantes (number_of_reviews_ltm, reviews_per_month, estimated_occupancy_l365d; availability_30 y availability_90): regularización, selección con datos de entrenamiento o modelos de árboles.
+
+7. Estructura del repositorio
+trabajo-aprendizaje/
+├── README.md
+├── data/
+│   ├── listings.csv               # datos originales (Inside Airbnb)
+│   └── processed/
+│       ├── listings_clean.csv     # resultado del preprocesado
+└── notebooks/
+    ├── 01_data_exploration.ipynb
+    └── 02_preprocessing_data.ipynb
+
+8. Cómo reproducirlo
+Descargar listings.csv de Inside Airbnb – Madrid y guardarlo en data/.
+Instalar las dependencias: pandas, numpy, matplotlib, seaborn, scipy, scikit-learn y jupyter.
+Ejecutar en orden notebooks/01_data_exploration.ipynb y notebooks/02_preprocessing_data.ipynb (este genera data/processed/).
+
+9. Próximos pasos
+Modelos base y comparación (regresión lineal regularizada, árboles, gradient boosting) en los tres escenarios.
+Ajuste de hiperparámetros con validación cruzada agrupada por anfitrión.
+Análisis de errores por distrito, tipo de alojamiento y rango de precio.
+Interpretabilidad: importancia de variables y de servicios.
+
+Integrantes:
 Alba Barriopedro - @albarriopedro2
 Alejandra Mosquera - @alemos00
 Lucía Rodríguez - @Luciarodriguezh
