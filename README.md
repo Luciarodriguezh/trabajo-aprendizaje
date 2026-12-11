@@ -6,14 +6,20 @@ Predicción del precio por noche de alojamientos de Airbnb en Madrid.
 
 Fijar el precio por noche de un alojamiento turístico es difícil: depende de la ubicación, la capacidad, los servicios y la competencia cercana. Un precio demasiado bajo hace perder ingresos y uno demasiado alto hace perder reservas. Un anfitrión que publica por primera vez, además, no tiene reseñas ni histórico en los que apoyarse.
 
-Las herramientas de precios dinámicos existentes suelen ser opacas o de pago. Este proyecto propone un modelo entrenado con datos públicos que ofrezca una referencia de precio explicable a partir de las características del alojamiento, útil para:
+Las herramientas de precios dinámicos existentes suelen ser de pago o estar pensadas para anuncios con historial, y tienen carencias para este caso. Smart Pricing, la herramienta gratuita de Airbnb, estaba pensada para anfitriones que rara vez ajustaban sus precios, pero su adopción fue baja justamente entre ellos [1]. Además, el algoritmo de la plataforma maximiza los ingresos, mientras que los anfitriones buscan maximizar su beneficio [2]. Las herramientas de pago, como PriceLabs, sugieren el precio base a partir del rendimiento histórico del propio anuncio y de datos del mercado local [3]; una parte de esa señal no existe para un anuncio nuevo, y además tienen un coste mensual por anuncio (unos 20 $ al mes en Europa) [4]. Este proyecto propone un modelo entrenado con datos públicos que ofrezca una referencia de precio explicable a partir de las características del alojamiento, útil para:
 
 Anfitriones nuevos, que necesitan un precio de partida sin historial.
 Anfitriones con experiencia, para comprobar si su precio está por encima o por debajo de anuncios comparables.
 
+Referencias:
+[1] The Challenges of Deploying an Algorithmic Pricing Tool: Evidence from Airbnb. Marketing Science. https://pubsonline.informs.org/doi/10.1287/mksc.2024.0964
+[2] Huang, Y. (2021). Pricing Frictions and Platform Remedies: The Case of Airbnb. https://chicagobooth.edu/-/media/Research/Kilts/docs/qme2021-paper54---Pricing-Frictions-and-Platform-Remedies-The-Case-of-Airbnb ; y Simon Business School (Universidad de Rochester), Tweaking the pricing algorithm. https://simon.rochester.edu/blog/deans-corner/tweaking-pricing-algorithm
+[3] PriceLabs. Base Price Help. https://hello.pricelabs.co/?p=137329
+[4] BnbCalc. PriceLabs vs Wheelhouse in 2026. https://bnbcalc.com/reviews/pricelabs-vs-wheelhouse-review
+
 2. Datos
 
-- **Fuente:** Inside Airbnb – Madrid.
+- **Fuente:** Inside Airbnb – Madrid. https://insideairbnb.com/get-the-data/
 - **Archivo:** `listings.csv` (capturas del 19 al 22 de septiembre de 2026).
 - **Tamaño:** 23.109 anuncios × 90 columnas.
 - **Unidad:** un anuncio (alojamiento publicado en Airbnb).
@@ -83,15 +89,23 @@ Codificación del barrio (127 categorías, 31 con menos de 30 anuncios): agrupac
 Variables redundantes (number_of_reviews_ltm, reviews_per_month, estimated_occupancy_l365d; availability_30 y availability_90): regularización, selección con datos de entrenamiento o modelos de árboles.
 
 7. Estructura del repositorio
+```
 trabajo-aprendizaje/
 ├── README.md
+├── .gitignore
 ├── data/
-│   ├── listings.csv               # datos originales (Inside Airbnb)
+│   ├── listings.csv                 # datos originales (Inside Airbnb)
 │   └── processed/
-│       ├── listings_clean.csv     # resultado del preprocesado
-└── notebooks/
-    ├── 01_data_exploration.ipynb
-    └── 02_preprocessing_data.ipynb
+│       ├── listings_clean.csv       # resultado del preprocesado
+│       └── feature_groups.json      # grupos de variables A, H y B
+├── docs/                            # documentación del proyecto
+├── images/                          # figuras
+├── models/                          # modelos entrenados
+├── notebooks/
+│   ├── 01_data_exploration.ipynb
+│   └── 02_preprocessing_data.ipynb
+└── reports/                         # memoria en PDF
+```
 
 8. Cómo reproducirlo
 Descargar listings.csv de Inside Airbnb – Madrid y guardarlo en data/.
