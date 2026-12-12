@@ -1,4 +1,4 @@
-"""Funciones compartidas por los notebooks de modelado (03 a 07).
+"""Funciones compartidas por los notebooks 03-08.
 
 Se guardan aquí para que todos los notebooks usen exactamente la misma
 preparación de variables, las mismas métricas y la misma validación cruzada.
@@ -8,32 +8,56 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import sklearn
-from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import GroupKFold, KFold
 from sklearn.pipeline import Pipeline
+from sklearn.model_selection import KFold
 from sklearn.preprocessing import OneHotEncoder, StandardScaler, TargetEncoder
 
-# Constantes del proyecto
-RANDOM_STATE = 42
-TARGET = "log_price"          # log(1 + precio); se deshace con expm1
-GROUP = "host_id"             # los anuncios de un mismo anfitrión no se separan nunca
-N_SPLITS = 5                  # pliegues de la validación cruzada agrupada
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data" / "processed"
+RESULTS = ROOT / "results"
+IMAGES = ROOT / "images"
 
-SCENARIOS = {"A": ["A"], "A+H": ["A", "H"], "A+H+B": ["A", "H", "B"]}
+RANDOM_STATE = 42
+GROUP = "host_id"          # se separa y se valida por anfitrión
+TARGET = "log_price"       # log(1 + precio)
+PRICE = "price"
+SCENARIOS = ["A", "A+H", "A+H+B"]
+CV_FOLDS = 5
 
 CATEGORICAL_ONEHOT = ["room_type", "property_type", "neighbourhood_group_cleansed"]
-CATEGORICAL_TARGET = ["neighbourhood_cleansed"]   # 127 categorías: codificación por objetivo
-
-ROOT = Path(__file__).resolve().parents[1]
-PROCESSED = ROOT / "data" / "processed"
-MODELS = ROOT / "models"
+CATEGORICAL_TARGET = ["neighbourhood_cleansed"]     # 127 categorías -> target encoding
+MIN_FREQ_ONEHOT = 30                                # categorías con < 30 anuncios -> "infrecuente"
 
 
-# Ingeniería de variables (transformaciones fila a fila: no aprenden nada de los datos)
+# ----------------------------------------------------------------------------- carga de datos
+def load_groups_raw():
+    """Grupos A/H/B definidos en el preprocesado (data/processed/feature_groups.json)."""
+    with open(DATA / "feature_groups.json", encoding="utf-8") as f:
+        g = json.load(f)
+    return {"A": list(g["A_alojamiento"]), "H": list(g["H_anfitrion"]), "B": list(g["B_actividad"])}
+
+
+def load_groups_modeling():
+    """Grupos finales tras la selección de variables del notebook 03."""
+    with open(DATA / "feature_groups_modeling.json", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_train_test():
+    return pd.read_csv(DATA / "train.csv"), pd.read_csv(DATA / "test.csv")
+
+
+def scenario_features(groups, scenario):
+    """Variables de un escenario: A, A+H o A+H+B (cada escenario incluye al anterior)."""
+    letras = {"A": "A", "A+H": "AH", "A+H+B": "AHB"}[scenario]
+    return [c for g in letras for c in groups[g]]
+
+
+# ----------------------------------------------------------------------------- ingeniería de variables
+# Transformaciones fila a fila: no aprenden nada de los datos (versión de la compañera, notebook 03)
 # Para cada grupo: variables nuevas y variables originales a las que sustituyen.
 REPLACE = {
     "A": {
@@ -87,11 +111,7 @@ def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def load_groups_raw(path=None) -> dict:
-    """Lee feature_groups.json (generado en el notebook 02) como {'A': [...], 'H': [...], 'B': [...]}."""
-    path = Path(path) if path else PROCESSED / "feature_groups.json"
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    return {"A": raw["A_alojamiento"], "H": raw["H_anfitrion"], "B": raw["B_actividad"]}
+RATIO_VARS = ["huespedes_por_dormitorio", "huespedes_por_cama", "banos_por_huesped"]
 
 
 def update_groups(groups: dict) -> dict:
@@ -103,120 +123,152 @@ def update_groups(groups: dict) -> dict:
     return new
 
 
-# Carga de datos y escenarios
-def load_train_test():
-    train = pd.read_csv(PROCESSED / "train.csv")
-    test = pd.read_csv(PROCESSED / "test.csv")
-    return train, test
 
+# ----------------------------------------------------------------------------- preprocesado (dentro del pipeline)
+def build_preprocessor(columns, scale=False):
+    """Imputación + codificación (+ escalado) ajustadas solo con los datos que reciba `fit`.
 
-def load_groups_modeling() -> dict:
-    """Grupos de variables tras la ingeniería y la selección (notebook 03)."""
-    return json.loads((PROCESSED / "feature_groups_modeling.json").read_text(encoding="utf-8"))
-
-
-def scenario_features(groups: dict, scenario: str) -> list:
-    """Lista de variables de un escenario: 'A', 'A+H' o 'A+H+B'."""
-    return [c for g in SCENARIOS[scenario] for c in groups[g]]
-
-
-# Preprocesado dentro del pipeline (se ajusta SOLO con los datos de entrenamiento de cada pliegue)
-def _target_encoder() -> TargetEncoder:
-    """TargetEncoder reproducible. A partir de scikit-learn 1.9 la semilla se pasa mediante `cv`."""
-    version = tuple(int(x) for x in sklearn.__version__.split(".")[:2])
-    if version >= (1, 9):
-        return TargetEncoder(target_type="continuous",
-                             cv=KFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE))
-    return TargetEncoder(target_type="continuous", random_state=RANDOM_STATE)
-
-
-def build_preprocessor(features: list, scale: bool = False) -> ColumnTransformer:
-    """Imputación, codificación y (opcional) escalado.
-
-    scale=True para modelos lineales; scale=False para árboles.
+    - numéricas y 0/1: mediana (y StandardScaler si scale=True, para los modelos lineales);
+    - tipo de habitación, tipo de propiedad y distrito: one-hot, con categorías < 30 anuncios como "infrecuente";
+    - barrio: target encoding (TargetEncoder aplica internamente validación cruzada al ajustar).
     """
-    cat_oh = [c for c in CATEGORICAL_ONEHOT if c in features]
-    cat_te = [c for c in CATEGORICAL_TARGET if c in features]
-    num = [c for c in features if c not in cat_oh + cat_te]
+    columns = list(columns)
+    onehot = [c for c in CATEGORICAL_ONEHOT if c in columns]
+    target = [c for c in CATEGORICAL_TARGET if c in columns]
+    numeric = [c for c in columns if c not in onehot + target]
 
     num_steps = [("imputar", SimpleImputer(strategy="median"))]
     if scale:
         num_steps.append(("escalar", StandardScaler()))
-    transformers = [("num", Pipeline(num_steps), num)]
-
-    if cat_oh:
+    transformers = [("num", Pipeline(num_steps), numeric)]
+    if onehot:
         transformers.append(("onehot", OneHotEncoder(handle_unknown="infrequent_if_exist",
-                                                     min_frequency=30, sparse_output=False), cat_oh))
-    if cat_te:
-        te_steps = [("target", _target_encoder())]
+                                                     min_frequency=MIN_FREQ_ONEHOT, sparse_output=False), onehot))
+    if target:
+        enc = [("te", TargetEncoder(target_type="continuous", smooth="auto",
+                                  cv=KFold(5, shuffle=True, random_state=RANDOM_STATE)))]
         if scale:
-            te_steps.append(("escalar", StandardScaler()))
-        transformers.append(("barrio", Pipeline(te_steps), cat_te))
-
+            enc.append(("escalar", StandardScaler()))
+        transformers.append(("target", Pipeline(enc), target))
     pre = ColumnTransformer(transformers, verbose_feature_names_out=False)
-    pre.set_output(transform="pandas")
-    return pre
+    return pre.set_output(transform="pandas")
 
 
-# Métricas y validación cruzada
-def regression_metrics(y_true_log, y_pred_log) -> dict:
-    """R², RMSE y MAE en escala log y RMSE y MAE en euros (tras deshacer log(1 + x))."""
-    y_true_log = np.asarray(y_true_log, dtype=float)
-    y_pred_log = np.asarray(y_pred_log, dtype=float)
-    y_true, y_pred = np.expm1(y_true_log), np.expm1(y_pred_log)
-    return {
-        "r2_log": r2_score(y_true_log, y_pred_log),
-        "rmse_log": float(np.sqrt(mean_squared_error(y_true_log, y_pred_log))),
-        "mae_log": mean_absolute_error(y_true_log, y_pred_log),
-        "rmse_eur": float(np.sqrt(mean_squared_error(y_true, y_pred))),
-        "mae_eur": mean_absolute_error(y_true, y_pred),
-    }
+# ----------------------------------------------------------------------------- métricas
+def to_euros(log_price):
+    """Deshace log(1 + precio)."""
+    return np.expm1(np.asarray(log_price))
 
 
-def cv_splitter(n_splits: int = N_SPLITS) -> GroupKFold:
-    """Validación cruzada agrupada por anfitrión (determinista: mismos pliegues en todos los notebooks)."""
+def metrics(y_log_true, y_log_pred):
+    """R² y RMSE/MAE en log y en euros. Las métricas en euros se calculan tras deshacer el logaritmo."""
+    yt, yp = np.asarray(y_log_true), np.asarray(y_log_pred)
+    et, ep = to_euros(yt), to_euros(yp)
+    return {"R2_log": r2_score(yt, yp),
+            "RMSE_log": float(np.sqrt(mean_squared_error(yt, yp))),
+            "MAE_log": mean_absolute_error(yt, yp),
+            "R2_eur": r2_score(et, ep),
+            "RMSE_eur": float(np.sqrt(mean_squared_error(et, ep))),
+            "MAE_eur": mean_absolute_error(et, ep)}
+
+
+def group_cv(n_splits=CV_FOLDS):
+    """Validación cruzada agrupada por anfitrión (ningún anfitrión en dos pliegues a la vez).
+
+    GroupKFold no baraja: es determinista para unos datos dados. Se usa siempre `groups=train[GROUP]`.
+    """
+    from sklearn.model_selection import GroupKFold
     return GroupKFold(n_splits=n_splits)
 
 
-def cv_evaluate(model, X: pd.DataFrame, y, groups, n_splits: int = N_SPLITS) -> dict:
-    """Validación cruzada agrupada. Devuelve media y desviación por métrica y las predicciones fuera de pliegue."""
-    y = pd.Series(np.asarray(y, dtype=float))
-    X = X.reset_index(drop=True)
-    oof = np.zeros(len(y))
-    folds = []
-    for tr, va in cv_splitter(n_splits).split(X, y, groups):
-        m = clone(model).fit(X.iloc[tr], y.iloc[tr])
-        pred = m.predict(X.iloc[va])
-        oof[va] = pred
-        folds.append(regression_metrics(y.iloc[va], pred))
-    res = pd.DataFrame(folds)
-    return {"mean": res.mean().to_dict(), "std": res.std().to_dict(), "oof": oof}
+def cv_predict(model, X, y, groups, n_jobs=1):
+    """Predicciones fuera de pliegue (out-of-fold) con validación cruzada agrupada."""
+    from sklearn.model_selection import cross_val_predict
+    return cross_val_predict(model, X, y, groups=groups, cv=group_cv(), n_jobs=n_jobs)
 
 
-# Guardado de resultados (los lee el notebook final de comparación)
-def save_results(name: str, results: dict, best_params: dict | None = None) -> Path:
-    """Guarda en models/results_<name>.json las métricas de CV por escenario y los mejores hiperparámetros.
+def cv_table(oof_by_name, y, groups=None):
+    """Métricas de predicciones out-of-fold; devuelve un DataFrame (una fila por modelo)."""
+    return pd.DataFrame({k: metrics(y, p) for k, p in oof_by_name.items()}).T
 
-    results = {escenario: {'mean': {...}, 'std': {...}}}
+
+# ----------------------------------------------------------------------------- modelos
+from sklearn.base import BaseEstimator, RegressorMixin   # noqa: E402
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor   # noqa: E402
+from sklearn.linear_model import Lasso, Ridge   # noqa: E402
+
+FAMILIES = ["Ridge", "Lasso", "Random Forest", "Gradient boosting"]
+
+
+class MedianBaseline(BaseEstimator, RegressorMixin):
+    """Línea base "sin aprendizaje": mediana de log_price por distrito y tipo de habitación.
+
+    Es lo que haría una persona mirando anuncios parecidos. Si un modelo no la mejora, no aporta nada.
     """
-    MODELS.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "modelo": name,
-        "best_params": best_params or {},
-        "cv": {esc: {"mean": r["mean"], "std": r["std"]} for esc, r in results.items()},
-    }
-    path = MODELS / f"results_{name}.json"
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False, default=float), encoding="utf-8")
-    return path
+
+    def __init__(self, keys=("neighbourhood_group_cleansed", "room_type")):
+        self.keys = keys
+
+    def fit(self, X, y):
+        s = pd.Series(np.asarray(y), index=X.index)
+        self.global_ = s.median()
+        self.table_ = s.groupby([X[k] for k in self.keys]).median()
+        return self
+
+    def predict(self, X):
+        idx = pd.MultiIndex.from_frame(X[list(self.keys)])
+        return self.table_.reindex(idx).fillna(self.global_).to_numpy()
 
 
-def load_all_results() -> pd.DataFrame:
-    """Une todos los models/results_*.json en una tabla (modelo, escenario, métricas)."""
-    filas = []
-    for p in sorted(MODELS.glob("results_*.json")):
-        d = json.loads(p.read_text(encoding="utf-8"))
-        for esc, r in d["cv"].items():
-            filas.append({"modelo": d["modelo"], "escenario": esc,
-                          **{k: v for k, v in r["mean"].items()},
-                          **{k + "_std": v for k, v in r["std"].items()}})
-    return pd.DataFrame(filas)
+def make_model(family, columns, params=None, n_jobs=-1):
+    """Pipeline completo (preprocesado + modelo) de una familia. `params` son los del estimador (sin prefijo)."""
+    params = dict(params or {})
+    if family == "Ridge":
+        est, scale = Ridge(**params), True
+    elif family == "Lasso":
+        est, scale = Lasso(max_iter=20000, **params), True
+    elif family == "Random Forest":
+        params.setdefault("n_estimators", 400)
+        est, scale = RandomForestRegressor(n_jobs=n_jobs, random_state=RANDOM_STATE, **params), False
+    elif family == "Gradient boosting":
+        params.setdefault("early_stopping", False)   # el "auto" de scikit-learn lo activaría con >10.000 filas
+        est, scale = HistGradientBoostingRegressor(random_state=RANDOM_STATE, **params), False
+    else:
+        raise ValueError(family)
+    return Pipeline([("pre", build_preprocessor(columns, scale=scale)), ("modelo", est)])
+
+
+def load_train():
+    """Solo el entrenamiento: los notebooks 04-06 no cargan el conjunto de prueba."""
+    return pd.read_csv(DATA / "train.csv")
+
+
+def save_results(obj, name):
+    """Guarda un DataFrame (csv) o un diccionario (json) en results/."""
+    RESULTS.mkdir(exist_ok=True)
+    if isinstance(obj, pd.DataFrame):
+        obj.to_csv(RESULTS / name, index=False)
+    else:
+        with open(RESULTS / name, "w", encoding="utf-8") as f:
+            json.dump(obj, f, indent=2, ensure_ascii=False, default=lambda o: o.item() if hasattr(o, "item") else str(o))
+
+
+def load_json(name):
+    with open(RESULTS / name, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def savefig(fig, name):
+    IMAGES.mkdir(exist_ok=True)
+    fig.savefig(IMAGES / name, dpi=150, bbox_inches="tight")
+
+
+# ----------------------------------------------------------------------------- compatibilidad con common.py original
+N_SPLITS = CV_FOLDS
+
+
+def regression_metrics(y_true_log, y_pred_log):
+    """Nombres originales (minúsculas) de las métricas; equivale a metrics()."""
+    m = metrics(y_true_log, y_pred_log)
+    return {"r2_log": m["R2_log"], "rmse_log": m["RMSE_log"], "mae_log": m["MAE_log"],
+            "rmse_eur": m["RMSE_eur"], "mae_eur": m["MAE_eur"]}
