@@ -27,9 +27,14 @@ PRICE = "price"
 SCENARIOS = ["A", "A+H", "A+H+B"]
 CV_FOLDS = 5
 
-CATEGORICAL_ONEHOT = ["room_type", "property_type", "neighbourhood_group_cleansed"]
-CATEGORICAL_TARGET = ["neighbourhood_cleansed"]     # 127 categorías -> target encoding
-MIN_FREQ_ONEHOT = 30                                # categorías con < 30 anuncios -> "infrecuente"
+CATEGORICAL_ONEHOT = [
+    "room_type",
+    "property_type",
+    "neighbourhood_group_cleansed",
+    "neighbourhood_cleansed"
+]
+CATEGORICAL_TARGET = []   
+MIN_FREQ_ONEHOT = 30                                
 
 
 # ----------------------------------------------------------------------------- carga de datos
@@ -126,31 +131,53 @@ def update_groups(groups: dict) -> dict:
 
 # ----------------------------------------------------------------------------- preprocesado (dentro del pipeline)
 def build_preprocessor(columns, scale=False):
-    """Imputación + codificación (+ escalado) ajustadas solo con los datos que reciba `fit`.
+    """
+    Imputación, codificación y escalado dentro del Pipeline.
 
-    - numéricas y 0/1: mediana (y StandardScaler si scale=True, para los modelos lineales);
-    - tipo de habitación, tipo de propiedad y distrito: one-hot, con categorías < 30 anuncios como "infrecuente";
-    - barrio: target encoding (TargetEncoder aplica internamente validación cruzada al ajustar).
+    El preprocesamiento se ajusta exclusivamente con los datos
+    que recibe fit() en cada partición de entrenamiento.
+
+    - Numéricas: imputación por mediana.
+    - Categóricas: OneHotEncoder con agrupación de infrecuentes.
+    - Modelos lineales: estandarización de las numéricas.
     """
     columns = list(columns)
-    onehot = [c for c in CATEGORICAL_ONEHOT if c in columns]
-    target = [c for c in CATEGORICAL_TARGET if c in columns]
-    numeric = [c for c in columns if c not in onehot + target]
-
-    num_steps = [("imputar", SimpleImputer(strategy="median"))]
+    onehot = [
+        c for c in CATEGORICAL_ONEHOT
+        if c in columns
+    ]
+    numeric = [
+        c for c in columns
+        if c not in onehot
+    ]
+    num_steps = [
+        ("imputar", SimpleImputer(strategy="median"))
+    ]
     if scale:
-        num_steps.append(("escalar", StandardScaler()))
-    transformers = [("num", Pipeline(num_steps), numeric)]
+        num_steps.append(
+            ("escalar", StandardScaler())
+        )
+    transformers = []
+    if numeric:
+        transformers.append(
+            ("num", Pipeline(num_steps), numeric)
+        )
     if onehot:
-        transformers.append(("onehot", OneHotEncoder(handle_unknown="infrequent_if_exist",
-                                                     min_frequency=MIN_FREQ_ONEHOT, sparse_output=False), onehot))
-    if target:
-        enc = [("te", TargetEncoder(target_type="continuous", smooth="auto",
-                                  cv=KFold(5, shuffle=True, random_state=RANDOM_STATE)))]
-        if scale:
-            enc.append(("escalar", StandardScaler()))
-        transformers.append(("target", Pipeline(enc), target))
-    pre = ColumnTransformer(transformers, verbose_feature_names_out=False)
+        transformers.append(
+            (
+                "onehot",
+                OneHotEncoder(
+                    handle_unknown="infrequent_if_exist",
+                    min_frequency=MIN_FREQ_ONEHOT,
+                    sparse_output=False
+                ),
+                onehot
+            )
+        )
+    pre = ColumnTransformer(
+        transformers,
+        verbose_feature_names_out=False
+    )
     return pre.set_output(transform="pandas")
 
 

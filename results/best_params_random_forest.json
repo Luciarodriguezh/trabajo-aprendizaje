@@ -1,15 +1,15 @@
 {
   "Random Forest|A": {
-    "min_samples_leaf": 5,
-    "max_samples": null,
-    "max_features": 0.5,
-    "max_depth": 20
-  },
-  "Random Forest|A+H": {
     "min_samples_leaf": 3,
     "max_samples": null,
     "max_features": 0.33,
     "max_depth": 30
+  },
+  "Random Forest|A+H": {
+    "min_samples_leaf": 5,
+    "max_samples": null,
+    "max_features": 0.5,
+    "max_depth": 20
   },
   "Random Forest|A+H+B": {
     "min_samples_leaf": 5,
