@@ -96,7 +96,7 @@ Conclusiones:
 - Añadir las variables del anfitrión no mejora el modelo (diferencia del RMSE en log: +0,002, intervalo 95 % de -0,008 a +0,011). Añadir reseñas y actividad sí lo mejora (unos 4 euros menos de MAE), pero no existen para un anuncio nuevo.
 - El modelo encoge las predicciones hacia la media: sobreestima los anuncios baratos y subestima los caros (en el tramo de 400 a 1.000 euros el MAE es de 274 euros).
 - Los intervalos de la prueba son amplios (RMSE en log entre 0,356 y 0,417 en el escenario A).
-- Decisiones abiertas de la primera entrega, ya medidas en el notebook 06: el filtro de 18-1.000 euros es el mejor de los probados (sin filtro, el RMSE en euros sobre el test propio sube a 268 euros); bajar el umbral de los servicios al 1 % no mejora el resultado; la codificación del barrio (target encoding dentro del pipeline) y las variables redundantes (filtro de correlación, regularización y árboles) se resuelven en los notebooks 03 a 06.
+- Decisiones abiertas de la primera entrega, ya medidas en el notebook 06: el filtro de 18-1.000 euros es el mejor de los probados (sin filtro, el RMSE en euros sobre el test propio sube a 267 euros); bajar el umbral de los servicios al 1 % no mejora el resultado; la codificación del barrio (one-hot dentro del pipeline) y las variables redundantes (filtro de correlación, regularización y árboles) se resuelven en los notebooks 03 a 06.
  
 Todos los resultados numéricos están en results/ (csv y json) y las figuras en images/.
 
