@@ -1,0 +1,27 @@
+{
+  "pca_exploratorio": {
+    "columnas": 140,
+    "k80": 56,
+    "k90": 74,
+    "kaiser": 30,
+    "var_pc1": 0.11875988319197948,
+    "var_pc2": 0.05768970006213871,
+    "corr_pc1": 0.25834217934266707,
+    "corr_pc2": 0.36866438234875487
+  },
+  "comparacion": {
+    "Ridge": {
+      "sin_pca": 0.42250876550372085,
+      "mejor_k": 110,
+      "mejor_con_pca": 0.4340651217428662,
+      "mejora": -0.01155635623914536
+    },
+    "Gradient boosting": {
+      "sin_pca": 0.3995552681305576,
+      "mejor_k": 110,
+      "mejor_con_pca": 0.4518851861600059,
+      "mejora": -0.05232991802944831
+    }
+  },
+  "adoptar_pca": false
+}
