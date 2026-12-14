@@ -69,13 +69,18 @@ El notebook 02 aplica las acciones anteriores y guarda data/processed/listings_c
 - Tras filtrar precios fuera de 18-1.000 euros: 18.590 filas x 91 columnas.
 - Tras eliminar columnas sin valor y crear las derivadas: 18.590 filas x 142 columnas.
 
-El notebook 03 separa entrenamiento y prueba por anfitrión (80/20, GroupShuffleSplit con semilla 42: 14.987 anuncios de 5.183 anfitriones en entrenamiento y 3.603 de 1.296 en prueba, sin ningún anfitrión en los dos lados), crea variables (ratios de capacidad, logaritmos de recuentos, agregaciones del anfitrión) y filtra solo con datos de entrenamiento las variables constantes y las redundantes (|Spearman| > 0,95). La imputación, la codificación (one-hot, y target encoding para el barrio) y el escalado se ajustan dentro de un Pipeline, solo con los datos de entrenamiento de cada pliegue.
+El notebook 03 separa entrenamiento y prueba por anfitrión (80/20, GroupShuffleSplit con semilla 42: 14.987 anuncios de 5.183 anfitriones en entrenamiento y 3.603 de 1.296 en prueba, sin anfitriones compartidos).
+Posteriormente, se crean nuevas variables mediante ratios de capacidad, transformaciones logarítmicas y combinaciones de información del anfitrión.
+La selección de variables consiste en identificar y eliminar variables numéricas constantes en entrenamiento. No se eliminan variables según su correlación con el precio antes de la validación cruzada.
+La imputación por mediana, la codificación mediante OneHotEncoder (incluido el barrio) y la estandarización de las variables numéricas para los modelos lineales se realizan dentro del Pipeline, ajustándose únicamente con los datos de entrenamiento de cada pliegue.
 
 6. Modelos y evaluación (notebooks 04 a 06)
  
 - 04: modelado, en tres partes. (1) Líneas base (mediana global; mediana por distrito y tipo de habitación), Ridge y Lasso. (2) Random Forest. (3) Gradient boosting (HistGradientBoostingRegressor de scikit-learn). Hiperparámetros por validación cruzada agrupada por anfitrión; no carga el conjunto de prueba.
 - 05: evaluación final en el conjunto de prueba (abierto una sola vez), intervalos por bootstrap de anfitriones, análisis de errores e interpretación (importancia por permutación, dependencia parcial).
-- 06: análisis adicional. Parte A: PCA como reducción de dimensionalidad: PCA exploratorio y PCA dentro del pipeline con k elegido por validación cruzada agrupada. Empeora el modelo (RMSE en log: Ridge 0,423 sin PCA frente a 0,434 con PCA; gradient boosting 0,400 frente a 0,452), así que no se adopta. No carga el conjunto de prueba. Parte B: análisis de sensibilidad al filtro de precio y al umbral de frecuencia de los servicios.
+- - 06: análisis adicional.
+  - Parte A: PCA como técnica de reducción de dimensionalidad. Se realiza un PCA exploratorio y una comparación mediante validación cruzada agrupada por anfitrión. PCA empeora el rendimiento de Ridge (RMSE log: 0,4222 sin PCA frente a 0,4334 con PCA) y Gradient Boosting (0,3995 frente a 0,4473). Por tanto, no se incorpora al modelo final.
+  - Parte B: análisis de sensibilidad al filtro de precios y al umbral de frecuencia de los servicios. Los resultados sobre el conjunto de prueba se presentan como diagnósticos de robustez y no se utilizan para seleccionar una nueva configuración del modelo.
  
 Hiperparámetros: búsqueda con validación cruzada agrupada por anfitrión (5 pliegues) dentro del entrenamiento. El modelo de cada escenario se elige por menor RMSE en log en validación cruzada, antes de abrir la prueba.
 

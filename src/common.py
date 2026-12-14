@@ -180,7 +180,6 @@ def build_preprocessor(columns, scale=False):
     )
     return pre.set_output(transform="pandas")
 
-
 # ----------------------------------------------------------------------------- métricas
 def to_euros(log_price):
     """Deshace log(1 + precio)."""
