@@ -161,9 +161,9 @@ Para predecir con el modelo guardado: joblib.load("models/modelo_precio_A.joblib
 [4] BnbCalc. PriceLabs vs Wheelhouse in 2026. https://bnbcalc.com/reviews/pricelabs-vs-wheelhouse-review
 
 Integrantes:
-Alba Barriopedro - @albarriopedro2
-Alejandra Mosquera - @alemos00
-Lucía Rodríguez - @Luciarodriguezh
-Sabrina Torino - @sabrinatorinoblanco
+Alba Barriopedro (alba.barriopedro@cunef.edu) - GITHUB: @albarriopedro2
+Alejandra Mosquera (alejandra.mosquera@cunef.edu)- @alemos00
+Lucía Rodríguez (l.rodriguezhuertas@cunef.edu)- @Luciarodriguezh
+Sabrina Torino (claudia.torino@cunef.edu) - @sabrinatorinoblanco
 
 Ruta al repositorio: https://github.com/Luciarodriguezh/trabajo-aprendizaje
